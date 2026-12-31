@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lịch Âm Dương</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e8eeec;--paper:#fff;--ink:#17241f;--mute:#6b7a74;--line:#dde5e2;--green:#0f6b50;--red:#c41230;--gold:#e8a317}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1614;--paper:#19231f;--ink:#e8f0ed;--mute:#93a39d;--line:#2b3833;--green:#4cc79d;--red:#ff6b7d;--gold:#f2bb45}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Be Vietnam Pro',system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:430px;margin:auto;padding:12px}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.card{background:var(--paper);border-radius:14px;padding:14px;margin-bottom:12px}
+.bloc{text-align:center;border-top:14px solid var(--red);border-radius:6px 6px 18px 18px;--c:var(--green)}
+.bloc.hot{--c:var(--red)}
+.bloc .num{font-size:128px;font-weight:800;line-height:1.05;color:var(--c);letter-spacing:-6px}
+.bloc .wd{font-size:22px;font-weight:600;color:var(--c)}
+.lunar{display:flex;justify-content:space-between;align-items:center;border-top:2px dashed var(--line);margin-top:12px;padding-top:10px;text-align:left;font-size:13px;color:var(--mute)}
+.lunar b{font-size:34px;color:var(--ink);display:block;line-height:1.1}
+.tag{color:var(--red);font-weight:600;margin-top:4px}
+.bar{display:flex;align-items:center;gap:4px}
+.bar input{flex:1;min-width:0;border:0;background:none;font-weight:800;font-size:17px}
+.bar button{min-width:44px;height:44px;font-size:22px}
+.bar .today{font-size:14px;font-weight:600;color:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.grid span{font-size:12px;font-weight:600;color:var(--mute);padding:6px 0}
+.day{height:52px;border-radius:10px;position:relative;font-size:18px;font-weight:600;line-height:1.1}
+.day small{display:block;font-size:10px;font-weight:400;color:var(--mute)}
+.day.sun,.day.hol{color:var(--red)}
+.day.out{opacity:.3}
+.day.now{box-shadow:inset 0 0 0 2px var(--gold)}
+.day.sel{background:var(--green);color:var(--paper)}
+.day.sel small{color:var(--paper)}
+.day i{position:absolute;top:4px;right:6px;width:6px;height:6px;border-radius:9px;background:var(--gold)}
+h2{font-size:16px;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:9px 0;font-size:14px}
+.row small{display:block;color:var(--mute)}
+.row em{font-style:normal;white-space:nowrap;font-size:12px;color:var(--green);font-weight:600}
+form{display:grid;gap:8px;margin-top:8px}
+.field{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:16px}
+.main{background:var(--green);color:var(--paper);font-weight:600;padding:12px;border-radius:10px}
+.del{color:var(--red);padding:8px}
+.io{display:flex;justify-content:center;gap:20px;font-size:13px;color:var(--mute);padding:6px}
+.io label{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<section class="card bloc" id="bloc"></section>
+<section class="card" id="cal">
+ <div class="bar"><button id="prev" aria-label="Tháng trước">‹</button><input type="month" id="pick" min="1900-01" max="2099-12" aria-label="Chọn tháng"><button class="today" id="today">Hôm nay</button><button id="next" aria-label="Tháng sau">›</button></div>
+ <div class="grid" id="grid"></div>
+</section>
+<section class="card"><h2>Ghi chú ngày đang chọn</h2><div id="notes"></div>
+ <form id="form">
+  <input class="field" id="text" placeholder="Ví dụ: Giỗ ông, sinh nhật mẹ" required maxlength="100">
+  <select class="field" id="rep"><option value="s">Hằng năm theo dương lịch</option><option value="l">Hằng năm theo âm lịch</option><option value="o">Chỉ một lần</option></select>
+  <button class="main">Lưu ghi chú</button>
+ </form>
+</section>
+<section class="card"><h2>Ngày đặc biệt sắp tới</h2><div id="soon"></div></section>
+<div class="io"><button id="exp">Sao lưu ghi chú</button><label>Khôi phục<input type="file" id="imp" accept=".json" hidden></label></div>
+</main>
+<script>
+// Thuật toán âm lịch của Hồ Ngọc Đức, múi giờ +7
+const PI=Math.PI,F=Math.floor;
+function jdn(d,m,y){const a=F((14-m)/12),Y=y+4800-a,M=m+12*a-3;return d+F((153*M+2)/5)+365*Y+F(Y/4)-F(Y/100)+F(Y/400)-32045}
+function newMoon(k){const T=k/1236.85,T2=T*T,T3=T2*T,r=PI/180;
+ let J=2415020.75933+29.53058868*k+.0001178*T2-.000000155*T3+.00033*Math.sin((166.56+132.87*T-.009173*T2)*r);
+ const M=359.2242+29.10535608*k-.0000333*T2-.00000347*T3,P=306.0253+385.81691806*k+.0107306*T2+.00001236*T3,Fm=21.2964+390.67050646*k-.0016528*T2-.00000239*T3,s=x=>Math.sin(x*r);
+ const C=(.1734-.000393*T)*s(M)+.0021*s(2*M)-.4068*s(P)+.0161*s(2*P)-.0004*s(3*P)+.0104*s(2*Fm)-.0051*s(M+P)-.0074*s(M-P)+.0004*s(2*Fm+M)-.0004*s(2*Fm-M)-.0006*s(2*Fm+P)+.001*s(2*Fm-P)+.0005*s(2*P+M);
+ const dt=T<-11?.001+.000839*T+.0002261*T2-.00000845*T3-.000000081*T*T3:-.000278+.000265*T+.000262*T2;
+ return F(J+C-dt+.5+7/24)}
+function sun(j){const T=(j-.5-7/24-2451545)/36525,r=PI/180,M=(357.5291+35999.0503*T-.0001559*T*T)*r;
+ let L=280.46645+36000.76983*T+.0003032*T*T+(1.9146-.004817*T)*Math.sin(M)+(.019993-.000101*T)*Math.sin(2*M)+.00029*Math.sin(3*M);
+ L=(L%360+360)%360;return F(L/30)}
+function m11(y){const k=F((jdn(31,12,y)-2415021)/29.530588853);let n=newMoon(k);return sun(n)>=9?newMoon(k-1):n}
+function leapOff(a){const k=F((a-2415021.076998695)/29.530588853+.5);let i=1,arc=sun(newMoon(k+i)),last;do{last=arc;arc=sun(newMoon(k+ ++i))}while(arc!==last&&i<14);return i-1}
+const cache={};
+function lunar(dt){const key=iso(dt);if(cache[key])return cache[key];
+ const y=dt.getFullYear(),j=jdn(dt.getDate(),dt.getMonth()+1,y),k=F((j-2415021.076998695)/29.530588853);
+ let start=newMoon(k+1);if(start>j)start=newMoon(k);
+ let a=m11(y),b=a,ly;if(a>=start){ly=y;a=m11(y-1)}else{ly=y+1;b=m11(y+1)}
+ const diff=F((start-a)/29);let m=diff+11,leap=false;
+ if(b-a>365){const o=leapOff(a);if(diff>=o){m=diff+10;leap=diff===o}}
+ if(m>12)m-=12;if(m>=11&&diff<4)ly--;
+ return cache[key]={d:j-start+1,m,y:ly,leap,j}}
+
+const CAN='Giáp Ất Bính Đinh Mậu Kỷ Canh Tân Nhâm Quý'.split(' '),CHI='Tý Sửu Dần Mão Thìn Tỵ Ngọ Mùi Thân Dậu Tuất Hợi'.split(' ');
+const WD=['Chủ nhật','Thứ hai','Thứ ba','Thứ tư','Thứ năm','Thứ sáu','Thứ bảy'];
+const GOOD=['110100101100','001101001011','110011010010','101100110100','001011001101','010010110011'];
+const SOL={'1/1':'Tết Dương lịch','3/2':'Thành lập Đảng','14/2':'Valentine','27/2':'Thầy thuốc Việt Nam','8/3':'Quốc tế Phụ nữ','26/3':'Thành lập Đoàn','30/4':'Giải phóng miền Nam','1/5':'Quốc tế Lao động','19/5':'Sinh nhật Bác Hồ','1/6':'Quốc tế Thiếu nhi','28/6':'Gia đình Việt Nam','27/7':'Thương binh Liệt sĩ','2/9':'Quốc khánh','20/10':'Phụ nữ Việt Nam','20/11':'Nhà giáo Việt Nam','24/11':'Ngày Văn hóa Việt Nam','22/12':'Quân đội Nhân dân','24/12':'Lễ Giáng sinh'};
+const LUN={'1/1':'Tết Nguyên Đán','2/1':'Mùng 2 Tết','3/1':'Mùng 3 Tết','15/1':'Tết Nguyên Tiêu','3/3':'Tết Hàn Thực','10/3':'Giỗ Tổ Hùng Vương','15/4':'Lễ Phật Đản','5/5':'Tết Đoan Ngọ','15/7':'Vu Lan','15/8':'Tết Trung Thu','23/12':'Ông Công Ông Táo'};
+
+const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0');
+function iso(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';');
+let notes=[];try{notes=JSON.parse(localStorage.getItem('lichNotes'))||[]}catch(e){}
+function save(){try{localStorage.setItem('lichNotes',JSON.stringify(notes))}catch(e){alert('Trình duyệt không cho lưu. Ghi chú sẽ mất khi đóng trang.')}}
+const now=new Date(),T=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+let sel=T,view=new Date(T.getFullYear(),T.getMonth(),1);
+
+function holidays(d){const l=lunar(d),r=[],s=SOL[d.getDate()+'/'+(d.getMonth()+1)];if(s)r.push(s);
+ if(!l.leap&&LUN[l.d+'/'+l.m])r.push(LUN[l.d+'/'+l.m]);
+ const n=lunar(add(d,1));if(n.d===1&&n.m===1&&!n.leap)r.push('Giao thừa');return r}
+function mine(d){const l=lunar(d),next=lunar(add(d,1)),tomorrow=add(d,1);
+ return notes.filter(n=>{const o=new Date(n.date+'T00:00');
+  if(n.rep==='o')return n.date===iso(d);
+  if(n.rep==='s')return o.getMonth()===d.getMonth()&&(o.getDate()===d.getDate()||(tomorrow.getMonth()!==d.getMonth()&&o.getDate()>d.getDate()));
+  const x=lunar(o);return !l.leap&&x.m===l.m&&(x.d===l.d||(x.d===30&&l.d===29&&next.d===1))})}
+
+function render(){
+ const l=lunar(sel),h=holidays(sel),j=l.j,day=(j+1)%12;
+ const gio=CHI.filter((c,i)=>GOOD[day%6][i]==='1').map(c=>c+' ('+(CHI.indexOf(c)*2+23)%24+'–'+(CHI.indexOf(c)*2+1)%24+'h)').join(', ');
+ $('bloc').className='card bloc'+(sel.getDay()===0||h.length?' hot':'');
+ $('bloc').innerHTML=`<div>Tháng ${sel.getMonth()+1} năm ${sel.getFullYear()}</div><div class="num">${sel.getDate()}</div><div class="wd">${WD[sel.getDay()]}</div>${h.map(x=>`<div class="tag">${x}</div>`).join('')}
+ <div class="lunar"><div>Âm lịch<b>${l.d}/${l.m}</b>${l.leap?'Tháng nhuận, ':''}năm ${CAN[(l.y+6)%10]} ${CHI[(l.y+8)%12]}</div><div>Ngày ${CAN[(j+9)%10]} ${CHI[day]}<br>Tháng ${CAN[(l.y*12+l.m+3)%10]} ${CHI[(l.m+1)%12]}</div></div>
+ <p style="font-size:12px;color:var(--mute);text-align:left;margin-top:8px">Giờ hoàng đạo: ${gio}</p>`;
+ $('pick').value=iso(view).slice(0,7);
+ let g=['T2','T3','T4','T5','T6','T7','CN'].map(x=>`<span>${x}</span>`).join('');
+ const first=add(view,-((view.getDay()+6)%7));
+ for(let i=0;i<42;i++){const d=add(first,i),a=lunar(d);
+  const c=['day',d.getDay()===0&&'sun',holidays(d).length&&'hol',d.getMonth()!==view.getMonth()&&'out',iso(d)===iso(T)&&'now',iso(d)===iso(sel)&&'sel'].filter(Boolean).join(' ');
+  g+=`<button class="${c}" data-d="${iso(d)}">${d.getDate()}<small>${a.d===1||i===0?a.d+'/'+a.m:a.d}</small>${mine(d).length?'<i></i>':''}</button>`}
+ $('grid').innerHTML=g;
+ $('notes').innerHTML=mine(sel).map(n=>`<div class="row"><div>${esc(n.text)}<small>${{s:'Hằng năm, dương lịch',l:'Hằng năm, âm lịch',o:'Một lần'}[n.rep]}</small></div><button class="del" data-id="${n.id}">Xóa</button></div>`).join('')||'<div class="row"><small>Chưa có ghi chú. Thêm bên dưới.</small></div>';
+ let s='',count=0;
+ for(let i=0;i<366&&count<8;i++){const d=add(T,i);for(const t of [...mine(d).map(n=>n.text),...holidays(d)]){if(count++>=8)break;const a=lunar(d);
+  s+=`<div class="row" data-d="${iso(d)}"><div>${esc(t)}<small>${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}, âm ${a.d}/${a.m}</small></div><em>${i?'còn '+i+' ngày':'hôm nay'}</em></div>`}}
+ $('soon').innerHTML=s}
+
+function go(d){sel=d;view=new Date(d.getFullYear(),d.getMonth(),1);render()}
+function month(n){go(new Date(view.getFullYear(),view.getMonth()+n,1))}
+$('prev').onclick=()=>month(-1);$('next').onclick=()=>month(1);$('today').onclick=()=>go(T);
+$('pick').onchange=e=>e.target.value&&go(new Date(e.target.value+'-01T00:00'));
+document.addEventListener('click',e=>{const d=e.target.closest('[data-d]'),x=e.target.closest('[data-id]');
+ if(d)go(new Date(d.dataset.d+'T00:00'));
+ if(x&&(x.dataset.ok||!(x.dataset.ok=1,x.textContent='Bấm lần nữa để xóa'))){notes=notes.filter(n=>n.id!=x.dataset.id);save();render()}});
+let sx,sy;$('grid').ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY};
+$('grid').ontouchend=e=>{const x=e.changedTouches[0].clientX-sx,y=e.changedTouches[0].clientY-sy;if(Math.abs(x)>60&&Math.abs(x)>Math.abs(y))month(x<0?1:-1)};
+$('form').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text)return;notes.push({id:Date.now(),date:iso(sel),text,rep:$('rep').value});save();$('text').value='';render()};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(notes)],{type:'application/json'}));a.download='ghi-chu-lich.json';a.click()};
+$('imp').onchange=async e=>{try{const v=JSON.parse(await e.target.files[0].text());if(!v.every(n=>n.date&&n.text&&n.rep))throw 0;
+ notes=[...notes.filter(n=>!v.some(m=>m.id===n.id)),...v.map(n=>({...n,id:+n.id}))];save();render()}catch(x){alert('Tệp này không phải bản sao lưu ghi chú.')}e.target.value=''};
+render();
+</script>
+</body>
+</html>
