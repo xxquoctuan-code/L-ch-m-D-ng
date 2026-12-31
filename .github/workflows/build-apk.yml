@@ -1,0 +1,137 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+
+      - name: Tao du an Android
+        run: |
+          mkdir -p android/app/src/main/assets android/app/src/main/java/vn/quoctuan/lich
+          cp lich-am-duong.html android/app/src/main/assets/index.html
+
+          cat > android/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+
+          cat > android/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'vn.quoctuan.lich'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'vn.quoctuan.lich'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > android/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Lịch Âm Dương"
+                android:icon="@android:drawable/ic_menu_my_calendar"
+                android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat > android/app/src/main/java/vn/quoctuan/lich/MainActivity.java <<'EOF'
+          package vn.quoctuan.lich;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import android.widget.Toast;
+          import java.io.OutputStream;
+
+          public class MainActivity extends Activity {
+              private ValueCallback<Uri[]> pick;
+              private String backup;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.addJavascriptInterface(this, "App");
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void onPageFinished(WebView v, String url) {
+                          v.evaluateJavascript("document.getElementById('exp').onclick=()=>App.save(localStorage.getItem('lichNotes')||'[]')", null);
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          pick = cb;
+                          Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                          startActivityForResult(i, 1);
+                          return true;
+                      }
+                  });
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @JavascriptInterface
+              public void save(String data) {
+                  backup = data;
+                  Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                  i.addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
+                  i.putExtra(Intent.EXTRA_TITLE, "ghi-chu-lich.json");
+                  runOnUiThread(() -> startActivityForResult(i, 2));
+              }
+
+              @Override
+              protected void onActivityResult(int code, int result, Intent data) {
+                  boolean ok = result == RESULT_OK && data != null;
+                  if (code == 1 && pick != null) {
+                      pick.onReceiveValue(ok ? new Uri[]{data.getData()} : null);
+                      pick = null;
+                  } else if (code == 2 && ok) {
+                      try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                          out.write(backup.getBytes("UTF-8"));
+                          Toast.makeText(this, "Đã sao lưu", Toast.LENGTH_SHORT).show();
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Không lưu được tệp", Toast.LENGTH_LONG).show();
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Build
+        run: gradle -p android assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lich-am-duong-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
